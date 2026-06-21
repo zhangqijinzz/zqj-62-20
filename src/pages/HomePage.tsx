@@ -1,9 +1,25 @@
+import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import PageWrapper from '@/components/PageWrapper'
 import FeatureCard from '@/components/FeatureCard'
 import { Camera, Package, PersonStanding, Puzzle } from 'lucide-react'
+import { useAppStore } from '@/store/useAppStore'
+import type { LucideIcon } from 'lucide-react'
 
-const features = [
+interface FeatureConfig {
+  title: string
+  subtitle: string
+  description: string
+  icon: LucideIcon
+  color: string
+  bgColor: string
+  path: string
+  rotate: number
+  delay: number
+  moduleKey: 'scanner' | 'packing' | 'parkour' | 'identity'
+}
+
+const defaultFeatures: FeatureConfig[] = [
   {
     title: '街区扫描仪',
     subtitle: 'STREET SCANNER',
@@ -14,6 +30,7 @@ const features = [
     path: '/scanner',
     rotate: -3,
     delay: 0.2,
+    moduleKey: 'scanner',
   },
   {
     title: '搬家打包游戏',
@@ -25,6 +42,7 @@ const features = [
     path: '/packing',
     rotate: 2,
     delay: 0.3,
+    moduleKey: 'packing',
   },
   {
     title: '城市边缘跑酷',
@@ -36,6 +54,7 @@ const features = [
     path: '/parkour',
     rotate: -1,
     delay: 0.4,
+    moduleKey: 'parkour',
   },
   {
     title: '身份拼图',
@@ -47,10 +66,11 @@ const features = [
     path: '/identity',
     rotate: 3,
     delay: 0.5,
+    moduleKey: 'identity',
   },
 ]
 
-const showcaseItems = [
+const defaultShowcaseItems = [
   { type: '档案', title: '阿明理发店', emoji: '💈', rotate: -4, color: 'bg-neon-orange' },
   { type: '身份卡', title: '阿杰的卡', emoji: '🪪', rotate: 2, color: 'bg-electric-teal' },
   { type: '成就', title: '收集达人', emoji: '🏆', rotate: -2, color: 'bg-neon-pink' },
@@ -59,7 +79,243 @@ const showcaseItems = [
   { type: '时间线', title: '搬家史', emoji: '📦', rotate: 1, color: 'bg-electric-teal' },
 ]
 
+interface ShowcaseItem {
+  type: string
+  title: string
+  emoji: string
+  rotate: number
+  color: string
+  path?: string
+  onClick?: () => void
+}
+
+const moduleColorMap: Record<string, string> = {
+  scanner: 'bg-neon-orange',
+  packing: 'bg-electric-teal',
+  parkour: 'bg-neon-pink',
+  identity: 'bg-alley-green text-white',
+}
+
+const rotatePool = [-4, -3, -2, -1, 0, 1, 2, 3, 4]
+
 export default function HomePage() {
+  const archives = useAppStore((state) => state.archives)
+  const movingRecords = useAppStore((state) => state.movingRecords)
+  const cityStories = useAppStore((state) => state.cityStories)
+  const identityCards = useAppStore((state) => state.identityCards)
+
+  const moduleActivity = useMemo(() => {
+    const unlockedStories = cityStories.filter((s) => s.unlocked).length
+    return {
+      scanner: archives.length,
+      packing: movingRecords.length,
+      parkour: unlockedStories,
+      identity: identityCards.length,
+    }
+  }, [archives.length, movingRecords.length, cityStories, identityCards.length])
+
+  const hasAnyData = useMemo(() => {
+    return Object.values(moduleActivity).some((v) => v > 0)
+  }, [moduleActivity])
+
+  const completionPercent = useMemo(() => {
+    const moduleWeights = [
+      Math.min(moduleActivity.scanner / 3, 1),
+      Math.min(moduleActivity.packing / 2, 1),
+      Math.min(moduleActivity.parkour / 3, 1),
+      Math.min(moduleActivity.identity / 2, 1),
+    ]
+    const total = moduleWeights.reduce((a, b) => a + b, 0)
+    return Math.round((total / 4) * 100)
+  }, [moduleActivity])
+
+  const sortedFeatures = useMemo(() => {
+    const activityValues = Object.values(moduleActivity)
+    const hasActivity = activityValues.some((v) => v > 0)
+    if (!hasActivity) return defaultFeatures
+
+    const sorted = [...defaultFeatures].sort((a, b) => {
+      const diff = moduleActivity[b.moduleKey] - moduleActivity[a.moduleKey]
+      if (diff !== 0) return diff
+      return defaultFeatures.indexOf(a) - defaultFeatures.indexOf(b)
+    })
+    return sorted.map((f, i) => ({
+      ...f,
+      delay: 0.2 + i * 0.1,
+    }))
+  }, [moduleActivity])
+
+  const showcaseItems = useMemo<ShowcaseItem[]>(() => {
+    if (!hasAnyData) return defaultShowcaseItems
+
+    const items: ShowcaseItem[] = []
+    let rotateIdx = 0
+    const nextRotate = () => rotatePool[rotateIdx++ % rotatePool.length]
+
+    for (const archive of archives.slice(0, 3)) {
+      const emoji =
+        archive.category === '招牌'
+          ? '💈'
+          : archive.category === '涂鸦'
+            ? '🎨'
+            : archive.category === '小广告'
+              ? '📋'
+              : archive.category === '方言标语'
+                ? '🗣️'
+                : '📷'
+      items.push({
+        type: '档案',
+        title: archive.title.length > 8 ? archive.title.slice(0, 8) + '…' : archive.title,
+        emoji,
+        rotate: nextRotate(),
+        color: moduleColorMap.scanner,
+        path: '/scanner/archive',
+      })
+    }
+
+    for (const record of movingRecords.slice(0, 2)) {
+      items.push({
+        type: '搬家记录',
+        title: record.moveDate,
+        emoji: '📦',
+        rotate: nextRotate(),
+        color: moduleColorMap.packing,
+        path: '/packing/timeline',
+      })
+    }
+
+    const unlockedStoryList = cityStories.filter((s) => s.unlocked).slice(0, 2)
+    for (const story of unlockedStoryList) {
+      items.push({
+        type: '故事',
+        title: story.title.length > 8 ? story.title.slice(0, 8) + '…' : story.title,
+        emoji: '📖',
+        rotate: nextRotate(),
+        color: moduleColorMap.parkour,
+        path: '/parkour/stories',
+      })
+    }
+
+    for (const card of identityCards.slice(0, 2)) {
+      items.push({
+        type: '身份卡',
+        title: card.nickname.length > 8 ? card.nickname.slice(0, 8) + '…' : card.nickname,
+        emoji: '🪪',
+        rotate: nextRotate(),
+        color: moduleColorMap.identity,
+        path: '/identity/community',
+      })
+    }
+
+    if (moduleActivity.parkour > 0) {
+      items.push({
+        type: '成就',
+        title: `解锁 ${moduleActivity.parkour} 个故事`,
+        emoji: '🏆',
+        rotate: nextRotate(),
+        color: 'bg-neon-pink',
+      })
+    }
+    if (moduleActivity.scanner >= 3) {
+      items.push({
+        type: '成就',
+        title: '档案达人',
+        emoji: '📚',
+        rotate: nextRotate(),
+        color: 'bg-neon-orange',
+      })
+    }
+    if (moduleActivity.packing >= 2) {
+      items.push({
+        type: '成就',
+        title: '搬家老手',
+        emoji: '🚚',
+        rotate: nextRotate(),
+        color: 'bg-electric-teal',
+      })
+    }
+
+    const finalItems = items.slice(0, 6)
+    if (finalItems.length < 6) {
+      const defaultFill = defaultShowcaseItems.slice(0, 6 - finalItems.length).map((item, i) => ({
+        ...item,
+        rotate: rotatePool[(rotateIdx + i) % rotatePool.length],
+      }))
+      return [...finalItems, ...defaultFill]
+    }
+    return finalItems
+  }, [hasAnyData, archives, movingRecords, cityStories, identityCards, moduleActivity])
+
+  const heroContent = useMemo(() => {
+    if (!hasAnyData) {
+      return {
+        badge: '✨ 献给在城市边缘长大的你',
+        badgeColor: 'bg-neon-pink',
+        subtitle: '在这里，每一块招牌都有故事，每一次搬家都是成长，\n每一条小巷都是属于你的专属记忆。',
+        ctaText: '🚀 开始探索',
+      }
+    }
+
+    if (completionPercent === 0) {
+      return {
+        badge: '👋 欢迎回来，流动少年',
+        badgeColor: 'bg-electric-teal',
+        subtitle: '看起来你还没有开始记录，\n选一个感兴趣的模块，写下你的第一段记忆吧！',
+        ctaText: '🎯 开始第一段记录',
+      }
+    }
+
+    if (completionPercent < 30) {
+      return {
+        badge: `🌱 探索进度 ${completionPercent}%`,
+        badgeColor: 'bg-neon-orange',
+        subtitle: '你的记忆花园正在萌芽，\n继续探索，让更多城中村故事被看见～',
+        ctaText: '🌿 继续探索',
+      }
+    }
+
+    if (completionPercent < 60) {
+      return {
+        badge: `🌿 探索进度 ${completionPercent}%`,
+        badgeColor: 'bg-alley-green text-white',
+        subtitle: '你已经记录了不少珍贵的片段，\n继续完善，拼出属于你的完整少年记忆地图！',
+        ctaText: '🗺️ 完善记忆地图',
+      }
+    }
+
+    if (completionPercent < 100) {
+      return {
+        badge: `🌟 探索进度 ${completionPercent}%`,
+        badgeColor: 'bg-neon-pink',
+        subtitle: '你已经是资深的街头博物馆策展人啦！\n尝试探索还没深入的模块，发现更多惊喜～',
+        ctaText: '✨ 解锁剩余内容',
+      }
+    }
+
+    return {
+      badge: '🏆 探索完成度 100%',
+      badgeColor: 'bg-neon-orange',
+      subtitle: '了不起！你已经完整探索了所有模块，\n你的故事，就是城中村少年最生动的注脚。',
+      ctaText: '🎊 回顾我的记忆',
+    }
+  }, [hasAnyData, completionPercent])
+
+  const unusedModules = useMemo(() => {
+    return defaultFeatures.filter((f) => moduleActivity[f.moduleKey] === 0).map((f) => f.title)
+  }, [moduleActivity])
+
+  const heroTip = useMemo(() => {
+    if (!hasAnyData || unusedModules.length === 0 || unusedModules.length === 4) return null
+    if (unusedModules.length === 1) {
+      return `还没玩过「${unusedModules[0]}」，去试试看吧～`
+    }
+    if (unusedModules.length <= 3) {
+      const names = unusedModules.slice(0, 2).join('、') + (unusedModules.length > 2 ? ' 等' : '')
+      return `还有「${names}」等模块等待你的探索`
+    }
+    return null
+  }, [hasAnyData, unusedModules])
+
   return (
     <PageWrapper>
       <section className="relative py-12 md:py-20 mb-16">
@@ -101,9 +357,11 @@ export default function HomePage() {
             animate={{ scale: 1, rotate: -3 }}
             transition={{ type: 'spring', stiffness: 200, delay: 0.1 }}
           >
-            <span className="inline-block px-5 py-2 bg-neon-pink border-3 border-ink-black text-ink-black font-bold"
-              style={{ boxShadow: '4px 4px 0 #1A1A1A' }}>
-              ✨ 献给在城市边缘长大的你
+            <span
+              className={`inline-block px-5 py-2 ${heroContent.badgeColor} border-3 border-ink-black text-ink-black font-bold`}
+              style={{ boxShadow: '4px 4px 0 #1A1A1A' }}
+            >
+              {heroContent.badge}
             </span>
           </motion.div>
 
@@ -121,15 +379,33 @@ export default function HomePage() {
           </motion.h1>
 
           <motion.p
-            className="text-lg md:text-xl text-ink-black/70 max-w-2xl mx-auto mb-10 leading-relaxed"
+            className="text-lg md:text-xl text-ink-black/70 max-w-2xl mx-auto mb-4 leading-relaxed"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.5 }}
           >
-            在这里，每一块招牌都有故事，每一次搬家都是成长，
-            <br className="hidden md:block" />
-            每一条小巷都是属于你的专属记忆。
+            {heroContent.subtitle.split('\n').map((line, i) => (
+              <span key={i}>
+                {line}
+                {i < heroContent.subtitle.split('\n').length - 1 && (
+                  <>
+                    <br className="hidden md:block" />
+                  </>
+                )}
+              </span>
+            ))}
           </motion.p>
+
+          {heroTip && (
+            <motion.p
+              className="text-sm text-neon-orange max-w-2xl mx-auto mb-6"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.55 }}
+            >
+              💡 {heroTip}
+            </motion.p>
+          )}
 
           <motion.div
             className="flex flex-wrap justify-center gap-4"
@@ -143,7 +419,7 @@ export default function HomePage() {
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
             >
-              🚀 开始探索
+              {heroContent.ctaText}
             </motion.a>
           </motion.div>
         </div>
@@ -159,13 +435,18 @@ export default function HomePage() {
           <h2 className="handwritten text-4xl md:text-5xl text-ink-black mb-3">
             四大主题体验
           </h2>
-          <p className="text-ink-black/60">选择一个感兴趣的入口，开始你的街头博物馆之旅</p>
+          <p className="text-ink-black/60">
+            {hasAnyData
+              ? '根据你的使用习惯，最常玩的模块排在前面'
+              : '选择一个感兴趣的入口，开始你的街头博物馆之旅'}
+          </p>
         </motion.div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-10">
-          {features.map((feature) => (
-            <FeatureCard key={feature.path} {...feature} />
-          ))}
+          {sortedFeatures.map((feature) => {
+            const { moduleKey, ...cardProps } = feature
+            return <FeatureCard key={feature.path} {...cardProps} />
+          })}
         </div>
       </section>
 
@@ -177,38 +458,47 @@ export default function HomePage() {
           viewport={{ once: true }}
         >
           <h2 className="handwritten text-4xl md:text-5xl text-ink-black mb-3">
-            创作展示墙
+            {hasAnyData ? '我的创作墙' : '创作展示墙'}
           </h2>
-          <p className="text-ink-black/60">看看其他少年们在这里留下了什么</p>
+          <p className="text-ink-black/60">
+            {hasAnyData ? '这里展示着你留下的每一段珍贵记忆' : '看看其他少年们在这里留下了什么'}
+          </p>
         </motion.div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-6 gap-4 md:gap-6">
           {showcaseItems.map((item, index) => (
-            <motion.div
-              key={index}
-              className={`relative ${item.color} sticker-border p-4 text-center cursor-pointer group`}
-              style={{ transform: `rotate(${item.rotate}deg)` }}
-              initial={{ opacity: 0, scale: 0.8 }}
-              whileInView={{ opacity: 1, scale: 1 }}
-              viewport={{ once: true }}
-              transition={{ delay: index * 0.1, type: 'spring' }}
-              whileHover={{
-                rotate: 0,
-                scale: 1.05,
-                zIndex: 10,
-                boxShadow: '6px 6px 0 #1A1A1A',
+            <motion.a
+              key={`${item.type}-${item.title}-${index}`}
+              href={item.path || '#'}
+              onClick={(e) => {
+                if (!item.path) e.preventDefault()
               }}
             >
               <motion.div
-                className="text-4xl md:text-5xl mb-2"
-                animate={{ y: [0, -4, 0] }}
-                transition={{ repeat: Infinity, duration: 2 + index * 0.3 }}
+                className={`relative ${item.color} sticker-border p-4 text-center cursor-pointer group`}
+                style={{ transform: `rotate(${item.rotate}deg)` }}
+                initial={{ opacity: 0, scale: 0.8 }}
+                whileInView={{ opacity: 1, scale: 1 }}
+                viewport={{ once: true }}
+                transition={{ delay: index * 0.1, type: 'spring' }}
+                whileHover={{
+                  rotate: 0,
+                  scale: 1.05,
+                  zIndex: 10,
+                  boxShadow: '6px 6px 0 #1A1A1A',
+                }}
               >
-                {item.emoji}
+                <motion.div
+                  className="text-4xl md:text-5xl mb-2"
+                  animate={{ y: [0, -4, 0] }}
+                  transition={{ repeat: Infinity, duration: 2 + index * 0.3 }}
+                >
+                  {item.emoji}
+                </motion.div>
+                <p className="text-xs font-bold text-ink-black/60 mb-1">{item.type}</p>
+                <p className="handwritten text-lg text-ink-black">{item.title}</p>
               </motion.div>
-              <p className="text-xs font-bold text-ink-black/60 mb-1">{item.type}</p>
-              <p className="handwritten text-lg text-ink-black">{item.title}</p>
-            </motion.div>
+            </motion.a>
           ))}
         </div>
       </section>
@@ -237,12 +527,14 @@ export default function HomePage() {
           </motion.div>
 
           <h3 className="handwritten text-3xl md:text-5xl text-white mb-4">
-            你的故事，值得被看见
+            {hasAnyData ? '继续书写你的故事' : '你的故事，值得被看见'}
           </h3>
           <p className="text-white/80 text-lg md:text-xl max-w-2xl mx-auto">
-            在城中村长大，不是一种标签，而是一份独一无二的经历。
-            <br />
-            你的每一段记忆，都是这座城市最生动的注脚。
+            {hasAnyData
+              ? `你已经记录了 ${moduleActivity.scanner + moduleActivity.packing + moduleActivity.parkour + moduleActivity.identity} 段记忆，
+            每一段都弥足珍贵。继续探索，让你的街头博物馆更加丰富！`
+              : `在城中村长大，不是一种标签，而是一份独一无二的经历。
+            你的每一段记忆，都是这座城市最生动的注脚。`}
           </p>
         </motion.div>
       </section>
